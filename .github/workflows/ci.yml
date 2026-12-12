@@ -1,46 +1,123 @@
-name: PowerShell Validation
+name: CI
 
 on:
   push:
     branches:
-      - main
+      - "**"
+    tags:
+      - "v*"
   pull_request:
   workflow_dispatch:
+  schedule:
+    - cron: "23 5 * * 1"
 
 permissions:
   contents: read
 
 concurrency:
-  group: powershell-validation-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
-  validate:
-    name: Validate on Windows PowerShell 5.1
-    runs-on: windows-latest
+  workflow-lint:
+    name: Lint GitHub Actions workflows
+    runs-on: ubuntu-latest
     steps:
       - name: Check out source
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Validate workflow syntax and expressions
+        uses: eifinger/actionlint-action@v1
+
+  powershell-validation:
+    name: Validate with ${{ matrix.shell }}
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shell:
+          - powershell
+          - pwsh
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
         with:
           persist-credentials: false
 
-      - name: Parse all PowerShell files
-        shell: powershell
+      - name: Parse every PowerShell source file
+        shell: ${{ matrix.shell }}
         run: |
           $ErrorActionPreference = 'Stop'
-          $files = Get-ChildItem -Path . -Filter '*.ps1' -File -Recurse
-          if (-not $files) { throw 'No PowerShell files were found.' }
+          $files = @(Get-ChildItem -LiteralPath . -Filter '*.ps1' -File -Recurse | Sort-Object FullName)
+          if ($files.Count -eq 0) { throw 'No PowerShell files were found.' }
           foreach ($file in $files) {
             $tokens = $null
             $errors = $null
             [void][System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$tokens, [ref]$errors)
             if (@($errors).Count -gt 0) {
-              $errors | ForEach-Object { Write-Error ("{0}:{1}: {2}" -f $file.FullName, $_.Extent.StartLineNumber, $_.Message) }
+              foreach ($parseError in $errors) {
+                Write-Host ("{0}:{1}: {2}" -f $file.FullName, $parseError.Extent.StartLineNumber, $parseError.Message) -ForegroundColor Red
+              }
               throw "PowerShell parser failed for $($file.Name)."
             }
-            Write-Host "PASS: $($file.FullName)" -ForegroundColor Green
+            Write-Host "PASS: $($file.Name)" -ForegroundColor Green
           }
 
-      - name: Run manager static safeguards
-        shell: powershell
+      - name: Run project safeguards
+        shell: ${{ matrix.shell }}
         run: .\Test-Manager.ps1
+
+  package-smoke-test:
+    name: Build and verify Windows release package
+    needs:
+      - workflow-lint
+      - powershell-validation
+    runs-on: windows-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Build release package without publishing
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = (Get-Content -LiteralPath '.\VERSION.txt' -Raw).Trim()
+          & '.\scripts\Build-Release.ps1' -Tag ("v" + $version) -OutputDirectory '.\dist'
+
+      - name: Verify ZIP, embedded tests, and checksum
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = (Get-Content -LiteralPath '.\VERSION.txt' -Raw).Trim()
+          $zipPath = Join-Path '.\dist' ("OmniRoute-Claude-Code-Manager-{0}.zip" -f $version)
+          $checksumPath = Join-Path '.\dist' 'SHA256SUMS.txt'
+          if (-not (Test-Path -LiteralPath $zipPath -PathType Leaf)) { throw 'Release ZIP is missing.' }
+          if (-not (Test-Path -LiteralPath $checksumPath -PathType Leaf)) { throw 'SHA256SUMS.txt is missing.' }
+          $checksumLine = (Get-Content -LiteralPath $checksumPath -Raw).Trim()
+          $checksumParts = $checksumLine -split '\s+', 2
+          if ($checksumParts.Count -ne 2) { throw 'Checksum file format is invalid.' }
+          $actualHash = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actualHash -ne $checksumParts[0].ToLowerInvariant()) { throw 'Release ZIP SHA-256 does not match SHA256SUMS.txt.' }
+          $extractRoot = Join-Path $env:RUNNER_TEMP ("release-smoke-{0}" -f $version)
+          if (Test-Path -LiteralPath $extractRoot) { Remove-Item -LiteralPath $extractRoot -Recurse -Force }
+          New-Item -ItemType Directory -Path $extractRoot -Force | Out-Null
+          Expand-Archive -LiteralPath $zipPath -DestinationPath $extractRoot -Force
+          $packageRoot = Join-Path $extractRoot ("OmniRoute-Claude-Code-Manager-{0}" -f $version)
+          if (-not (Test-Path -LiteralPath (Join-Path $packageRoot 'Test-Manager.ps1') -PathType Leaf)) { throw 'Embedded Test-Manager.ps1 is missing from release ZIP.' }
+          Push-Location $packageRoot
+          try { & '.\Test-Manager.ps1' } finally { Pop-Location }
+          Write-Host "PASS: Release package and SHA-256 verified ($actualHash)." -ForegroundColor Green
+
+      - name: Upload smoke-test package
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-release-smoke-${{ github.run_id }}
+          path: |
+            dist/OmniRoute-Claude-Code-Manager-*.zip
+            dist/SHA256SUMS.txt
+            dist/RELEASE_NOTES.md
+          if-no-files-found: error
+          retention-days: 14
