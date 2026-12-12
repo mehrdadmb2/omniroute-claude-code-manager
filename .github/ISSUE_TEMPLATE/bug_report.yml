@@ -1,0 +1,74 @@
+name: Bug report
+description: Report a reproducible problem with the manager.
+title: "[Bug]: "
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Before submitting, remove API keys, OAuth tokens, passwords, private paths, and other sensitive information from logs.
+  - type: input
+    id: manager-version
+    attributes:
+      label: Manager version
+      placeholder: 8.0.0
+    validations:
+      required: true
+  - type: input
+    id: windows-version
+    attributes:
+      label: Windows version
+      placeholder: Windows 11 24H2
+    validations:
+      required: true
+  - type: input
+    id: powershell-version
+    attributes:
+      label: PowerShell version
+      placeholder: 5.1.26100.XXXX
+    validations:
+      required: true
+  - type: dropdown
+    id: action
+    attributes:
+      label: Which operation failed?
+      options:
+        - Claude Code install/update
+        - OmniRoute install/update
+        - Component monitor
+        - Backup
+        - Restore
+        - Network diagnostics
+        - PATH repair
+        - Uninstall/reinstall
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Include the exact steps and commands, if applicable.
+      placeholder: 1. Open Run-Manager.cmd ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior and sanitized error output
+    validations:
+      required: true
+  - type: checkboxes
+    id: safety
+    attributes:
+      label: Safety check
+      options:
+        - label: I removed credentials, tokens, private backups, and sensitive information from the report.
+          required: true

@@ -1,0 +1,46 @@
+name: PowerShell Validation
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: powershell-validation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Validate on Windows PowerShell 5.1
+    runs-on: windows-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Parse all PowerShell files
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $files = Get-ChildItem -Path . -Filter '*.ps1' -File -Recurse
+          if (-not $files) { throw 'No PowerShell files were found.' }
+          foreach ($file in $files) {
+            $tokens = $null
+            $errors = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$tokens, [ref]$errors)
+            if (@($errors).Count -gt 0) {
+              $errors | ForEach-Object { Write-Error ("{0}:{1}: {2}" -f $file.FullName, $_.Extent.StartLineNumber, $_.Message) }
+              throw "PowerShell parser failed for $($file.Name)."
+            }
+            Write-Host "PASS: $($file.FullName)" -ForegroundColor Green
+          }
+
+      - name: Run manager static safeguards
+        shell: powershell
+        run: .\Test-Manager.ps1

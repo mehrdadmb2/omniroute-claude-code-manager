@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security policy
+    url: https://github.com/mehrdadmb2/omniroute-claude-code-manager/security/policy
+    about: Do not report security vulnerabilities in public issues. Read the private reporting policy.

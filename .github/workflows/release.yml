@@ -1,0 +1,65 @@
+name: Build and Publish Release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publish-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Validate, package, and publish
+    runs-on: windows-latest
+    steps:
+      - name: Check out tagged source
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Validate tag and project version
+        shell: powershell
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = (Get-Content -LiteralPath '.\VERSION.txt' -Raw).Trim()
+          if ($version -notmatch '^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$') {
+            throw "VERSION.txt is not valid semantic version text: $version"
+          }
+          if ($env:RELEASE_TAG -ne "v$version") {
+            throw "Tag $($env:RELEASE_TAG) does not match VERSION.txt. Expected v$version."
+          }
+          $source = Get-Content -LiteralPath '.\OmniRoute-ClaudeCode-Manager.ps1' -Raw
+          $match = [regex]::Match($source, "`$script:AppVersion\s*=\s*'([^']+)'")
+          if (-not $match.Success -or $match.Groups[1].Value -ne $version) {
+            throw 'VERSION.txt and $script:AppVersion must be identical.'
+          }
+          Write-Host "Release version validated: $version" -ForegroundColor Green
+
+      - name: Run Windows PowerShell 5.1 static checks
+        shell: powershell
+        run: .\Test-Manager.ps1
+
+      - name: Build ZIP and SHA-256 checksum
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: .\scripts\Build-Release.ps1 -Tag $env:RELEASE_TAG -OutputDirectory '.\dist'
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v3
+        with:
+          name: OmniRoute + Claude Code Manager ${{ github.ref_name }}
+          body_path: dist/RELEASE_NOTES.md
+          generate_release_notes: true
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          fail_on_unmatched_files: true
+          files: |
+            dist/OmniRoute-Claude-Code-Manager-*.zip
+            dist/SHA256SUMS.txt
