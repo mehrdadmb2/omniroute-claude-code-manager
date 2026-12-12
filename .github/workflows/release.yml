@@ -20,7 +20,7 @@ on:
         type: boolean
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: publish-release-${{ github.event.release.tag_name || inputs.tag || github.ref_name }}
@@ -30,6 +30,7 @@ jobs:
   workflow-lint:
     name: Lint workflows before release
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Check out the selected release tag
         uses: actions/checkout@v7
@@ -43,6 +44,9 @@ jobs:
     name: Validate, package, and publish
     needs: workflow-lint
     runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
     steps:
       - name: Check out the selected release tag
         uses: actions/checkout@v7
@@ -81,9 +85,8 @@ jobs:
           $headCommit = (& git rev-parse 'HEAD').Trim()
           if ($tagCommit -ne $headCommit) { throw 'Checked-out commit does not match the requested release tag.' }
           $isPrerelease = $tag.Contains('-').ToString().ToLowerInvariant()
-          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
-          "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
-          "prerelease=$isPrerelease" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          $output = "tag=$tag`nversion=$version`nprerelease=$isPrerelease`n"
+          [System.IO.File]::AppendAllText($env:GITHUB_OUTPUT, $output, [System.Text.UTF8Encoding]::new($false))
           Write-Host "Release metadata validated: $tag ($headCommit)" -ForegroundColor Green
 
       - name: Parse all PowerShell files (Windows PowerShell 5.1)

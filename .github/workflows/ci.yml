@@ -22,6 +22,7 @@ jobs:
   workflow-lint:
     name: Lint GitHub Actions workflows
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Check out source
         uses: actions/checkout@v7
@@ -30,69 +31,82 @@ jobs:
       - name: Validate workflow syntax and expressions
         uses: eifinger/actionlint-action@v1
 
-  powershell-validation:
-    name: Validate with ${{ matrix.shell }}
+  validate-powershell-51:
+    name: Validate on Windows PowerShell 5.1
     runs-on: windows-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        shell:
-          - powershell
-          - pwsh
+    timeout-minutes: 15
     steps:
       - name: Check out source
         uses: actions/checkout@v7
         with:
           persist-credentials: false
-
-      - name: Parse every PowerShell source file
-        shell: ${{ matrix.shell }}
+      - name: Verify Windows PowerShell 5.1 host
+        shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
-          $files = @(Get-ChildItem -LiteralPath . -Filter '*.ps1' -File -Recurse | Sort-Object FullName)
-          if ($files.Count -eq 0) { throw 'No PowerShell files were found.' }
-          foreach ($file in $files) {
-            $tokens = $null
-            $errors = $null
-            [void][System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$tokens, [ref]$errors)
-            if (@($errors).Count -gt 0) {
-              foreach ($parseError in $errors) {
-                Write-Host ("{0}:{1}: {2}" -f $file.FullName, $parseError.Extent.StartLineNumber, $parseError.Message) -ForegroundColor Red
-              }
-              throw "PowerShell parser failed for $($file.Name)."
-            }
-            Write-Host "PASS: $($file.Name)" -ForegroundColor Green
+          if ($PSVersionTable.PSEdition -ne 'Desktop') {
+            throw ('Expected Windows PowerShell Desktop edition; found ' + $PSVersionTable.PSEdition)
           }
-
-      - name: Run project safeguards
-        shell: ${{ matrix.shell }}
+          if ($PSVersionTable.PSVersion -lt [version]'5.1') {
+            throw ('Windows PowerShell 5.1 or later is required; found ' + $PSVersionTable.PSVersion)
+          }
+          Write-Host ('PASS: Windows PowerShell ' + $PSVersionTable.PSVersion) -ForegroundColor Green
+      - name: Run parser and project safeguards
+        shell: powershell
         run: .\Test-Manager.ps1
+      - name: Guard workflow configuration
+        shell: powershell
+        run: .\scripts\Test-WorkflowConfig.ps1
+
+  validate-powershell-7:
+    name: Validate on PowerShell 7
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Verify PowerShell 7 host
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($PSVersionTable.PSEdition -ne 'Core' -or $PSVersionTable.PSVersion.Major -lt 7) {
+            throw ('Expected PowerShell 7 Core; found ' + $PSVersionTable.PSEdition + ' ' + $PSVersionTable.PSVersion)
+          }
+          Write-Host ('PASS: PowerShell ' + $PSVersionTable.PSVersion) -ForegroundColor Green
+      - name: Run parser and project safeguards
+        shell: pwsh
+        run: .\Test-Manager.ps1
+      - name: Guard workflow configuration
+        shell: pwsh
+        run: .\scripts\Test-WorkflowConfig.ps1
 
   package-smoke-test:
     name: Build and verify Windows release package
     needs:
       - workflow-lint
-      - powershell-validation
+      - validate-powershell-51
+      - validate-powershell-7
     runs-on: windows-latest
+    timeout-minutes: 25
     steps:
       - name: Check out source
         uses: actions/checkout@v7
         with:
           persist-credentials: false
-
       - name: Build release package without publishing
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
           $version = (Get-Content -LiteralPath '.\VERSION.txt' -Raw).Trim()
-          & '.\scripts\Build-Release.ps1' -Tag ("v" + $version) -OutputDirectory '.\dist'
-
+          & '.\scripts\Build-Release.ps1' -Tag ('v' + $version) -OutputDirectory '.\dist'
       - name: Verify ZIP, embedded tests, and checksum
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
           $version = (Get-Content -LiteralPath '.\VERSION.txt' -Raw).Trim()
-          $zipPath = Join-Path '.\dist' ("OmniRoute-Claude-Code-Manager-{0}.zip" -f $version)
+          $zipPath = Join-Path '.\dist' ('OmniRoute-Claude-Code-Manager-{0}.zip' -f $version)
           $checksumPath = Join-Path '.\dist' 'SHA256SUMS.txt'
           if (-not (Test-Path -LiteralPath $zipPath -PathType Leaf)) { throw 'Release ZIP is missing.' }
           if (-not (Test-Path -LiteralPath $checksumPath -PathType Leaf)) { throw 'SHA256SUMS.txt is missing.' }
@@ -101,16 +115,15 @@ jobs:
           if ($checksumParts.Count -ne 2) { throw 'Checksum file format is invalid.' }
           $actualHash = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
           if ($actualHash -ne $checksumParts[0].ToLowerInvariant()) { throw 'Release ZIP SHA-256 does not match SHA256SUMS.txt.' }
-          $extractRoot = Join-Path $env:RUNNER_TEMP ("release-smoke-{0}" -f $version)
+          $extractRoot = Join-Path $env:RUNNER_TEMP ('release-smoke-{0}' -f $version)
           if (Test-Path -LiteralPath $extractRoot) { Remove-Item -LiteralPath $extractRoot -Recurse -Force }
           New-Item -ItemType Directory -Path $extractRoot -Force | Out-Null
           Expand-Archive -LiteralPath $zipPath -DestinationPath $extractRoot -Force
-          $packageRoot = Join-Path $extractRoot ("OmniRoute-Claude-Code-Manager-{0}" -f $version)
+          $packageRoot = Join-Path $extractRoot ('OmniRoute-Claude-Code-Manager-{0}' -f $version)
           if (-not (Test-Path -LiteralPath (Join-Path $packageRoot 'Test-Manager.ps1') -PathType Leaf)) { throw 'Embedded Test-Manager.ps1 is missing from release ZIP.' }
           Push-Location $packageRoot
           try { & '.\Test-Manager.ps1' } finally { Pop-Location }
-          Write-Host "PASS: Release package and SHA-256 verified ($actualHash)." -ForegroundColor Green
-
+          Write-Host ('PASS: Release package and SHA-256 verified (' + $actualHash + ').') -ForegroundColor Green
       - name: Upload smoke-test package
         uses: actions/upload-artifact@v7
         with:
