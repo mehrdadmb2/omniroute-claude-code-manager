@@ -36,4 +36,4 @@ For a release, update all of the following consistently:
 2. `$script:AppVersion` in `OmniRoute-ClaudeCode-Manager.ps1`
 3. The top release section in `CHANGELOG.md`
 
-The release workflow checks that the pushed tag (for example `v8.1.0`) matches `VERSION.txt` and the manager script.
+The release workflow checks that the pushed tag (for example `v8.1.0`) matches `VERSION.txt` and the manager script. CI runs on branch pushes, pull requests, tags, manual dispatch, and weekly schedule. It validates workflow YAML/expressions, tests Windows PowerShell 5.1 and PowerShell 7, and smoke-tests the generated ZIP. The release workflow can also be manually re-run for an existing tag from Actions, or can recover a release published through the GitHub Releases UI.

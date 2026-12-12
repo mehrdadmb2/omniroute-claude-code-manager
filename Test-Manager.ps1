@@ -3,14 +3,18 @@ $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $scriptPath = Join-Path $root 'OmniRoute-ClaudeCode-Manager.ps1'
 if (-not (Test-Path -LiteralPath $scriptPath -PathType Leaf)) { throw 'Main manager script not found.' }
-$tokens = $null; $parseErrors = $null
-[void][System.Management.Automation.Language.Parser]::ParseFile($scriptPath,[ref]$tokens,[ref]$parseErrors)
-if (@($parseErrors).Count -gt 0) {
-    foreach ($item in $parseErrors) { Write-Host ('Syntax error at line {0}: {1}' -f $item.Extent.StartLineNumber,$item.Message) -ForegroundColor Red }
-    throw 'PowerShell syntax validation failed.'
+$powerShellFiles = @(Get-ChildItem -LiteralPath $root -Filter '*.ps1' -File -Recurse | Sort-Object FullName)
+if ($powerShellFiles.Count -eq 0) { throw 'No PowerShell files were found.' }
+foreach ($powerShellFile in $powerShellFiles) {
+    $tokens = $null; $parseErrors = $null
+    [void][System.Management.Automation.Language.Parser]::ParseFile($powerShellFile.FullName,[ref]$tokens,[ref]$parseErrors)
+    if (@($parseErrors).Count -gt 0) {
+        foreach ($item in $parseErrors) { Write-Host ('Syntax error in {0} at line {1}: {2}' -f $powerShellFile.Name,$item.Extent.StartLineNumber,$item.Message) -ForegroundColor Red }
+        throw ('PowerShell syntax validation failed: ' + $powerShellFile.FullName)
+    }
+    Write-Host ('PASS: PowerShell syntax parser: ' + $powerShellFile.Name) -ForegroundColor Green
 }
-Write-Host 'PASS: PowerShell syntax parser.' -ForegroundColor Green
-$required = @('OneClick-Install.cmd','Run-Manager.cmd','Advanced-Manager.cmd','Run-Claude-via-OmniRoute.cmd','README.md','README.fa.md','CHANGELOG.md','LICENSE','VERSION.txt')
+$required = @('OneClick-Install.cmd','Run-Manager.cmd','Advanced-Manager.cmd','Run-Claude-via-OmniRoute.cmd','README.md','README.fa.md','GITHUB-ACTIONS.md','CHANGELOG.md','CONTRIBUTING.md','SECURITY.md','LICENSE','VERSION.txt')
 foreach ($file in $required) { if (-not (Test-Path -LiteralPath (Join-Path $root $file) -PathType Leaf)) { throw ('Missing package file: ' + $file) } }
 Write-Host 'PASS: Required files.' -ForegroundColor Green
 foreach ($file in @('OneClick-Install.cmd','Run-Manager.cmd','Advanced-Manager.cmd','Run-Claude-via-OmniRoute.cmd')) {
@@ -22,8 +26,14 @@ Write-Host 'PASS: CMD launchers are ASCII and BOM-free.' -ForegroundColor Green
 $source = Get-Content -LiteralPath $scriptPath -Raw
 $version = (Get-Content -LiteralPath (Join-Path $root 'VERSION.txt') -Raw).Trim()
 if ($version -notmatch '^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$') { throw ('VERSION.txt is not a valid semantic version: ' + $version) }
-$scriptVersionMatch = [regex]::Match($source, "`$script:AppVersion\s*=\s*'([^']+)'")
-if (-not $scriptVersionMatch.Success -or $scriptVersionMatch.Groups[1].Value -ne $version) { throw 'VERSION.txt and $script:AppVersion must match.' }
+# Escape the dollar sign for the REGEX engine. A PowerShell backtick alone only
+# prevents PowerShell interpolation; it does not make '$' literal to Regex.
+$versionAssignmentPattern = [regex]::Escape('$script:AppVersion') + "\s*=\s*'([^']+)'"
+$scriptVersionMatches = [regex]::Matches($source, $versionAssignmentPattern)
+if ($scriptVersionMatches.Count -ne 1 -or $scriptVersionMatches[0].Groups[1].Value -ne $version) {
+    throw ('VERSION.txt (' + $version + ') and the single $script:AppVersion declaration must match.')
+}
+$scriptVersionMatch = $scriptVersionMatches[0]
 $changelog = Get-Content -LiteralPath (Join-Path $root 'CHANGELOG.md') -Raw
 if ($changelog -notmatch ('(?m)^## \[' + [regex]::Escape($version) + '\]')) { throw 'CHANGELOG.md is missing the current VERSION.txt section.' }
 $monitorLabels = @('Claude Code','OmniRoute','Node.js','npm','WinGet','Git','PowerShell','OmniRoute API')

@@ -25,6 +25,13 @@ All notable changes to this project are documented in this file.
 - PATH repair, diagnostics, online version audit, local dashboard launcher, and OmniRoute runtime check.
 - Logs, reports, temporary download storage, and user-data safety mechanisms.
 
+### CI / Release reliability
+- Fixed literal-dollar escaping in semantic-version detection used by the test script, release workflow, and release builder.
+- Expanded PowerShell syntax validation to every `.ps1` file in the repository.
+- Added GitHub Actions workflow linting and Windows PowerShell 5.1 / PowerShell 7 validation.
+- Added package smoke testing, ZIP integrity checks, and SHA-256 verification before release publication.
+- Added tag-push, manual workflow-dispatch, and GitHub UI published-release recovery paths.
+
 ### Validation
 - Added parser and static safeguards in `Test-Manager.ps1`.
 - Static checks do not replace real installation tests across different Windows and network environments.

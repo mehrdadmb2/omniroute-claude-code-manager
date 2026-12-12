@@ -104,22 +104,60 @@ winget upgrade Anthropic.ClaudeCode
 
 پوشه‌های `Logs`، `Reports`، `Temp` و `Backups` به‌ترتیب برای لاگ اجرا، گزارش JSON، فایل‌های موقت و نسخه‌های پشتیبان استفاده می‌شوند. پیش از ارسال گزارش، نام کاربری، مسیرهای خصوصی، اطلاعات سرویس‌دهنده و توکن‌ها را حذف یا مخفی کن.
 
-## انتشار نسخهٔ جدید
+[راهنمای کامل سناریوها و بازیابی GitHub Actions](GITHUB-ACTIONS.md)
 
-مقدار `VERSION.txt` و مقدار `$script:AppVersion` در فایل اصلی باید یکسان باشند. پس از به‌روزرسانی هر دو و ثبت تغییرات در `CHANGELOG.md`، تست را اجرا کن:
+## GitHub Actions، تست و انتشار خودکار
+
+مخزن دو Workflow مستقل دارد:
+
+### CI — تست و اعتبارسنجی (`.github/workflows/ci.yml`)
+
+این Workflow در همهٔ این حالت‌ها اجرا می‌شود: Push هر شاخه، Pull Request، Push تگ نسخه‌دار، اجرای دستی از تب Actions و اجرای زمان‌بندی‌شدهٔ هفتگی. مراحل آن:
+
+- بررسی ساختار و Expressionهای فایل‌های GitHub Actions با `actionlint`.
+- بررسی Syntax تمام فایل‌های PowerShell در Windows PowerShell 5.1 و PowerShell 7.
+- اجرای `Test-Manager.ps1` در هر دو نسخهٔ PowerShell.
+- ساخت آزمایشی ZIP بدون انتشار، استخراج ZIP، اجرای تست داخل بسته و تطبیق SHA-256.
+- بارگذاری خروجی آزمایشی به‌عنوان Artifact با مهلت نگهداری ۱۴ روز.
+
+### Release — انتشار نسخه (`.github/workflows/release.yml`)
+
+سه مسیر انتشار پشتیبانی می‌شود:
+
+۱. **روش پیشنهادی — Push تگ نسخه:** تگی مطابق `VERSION.txt` بساز و Push کن.
+
+۲. **اجرای دستی برای بازیابی:** از تب Actions، Workflow با نام Release را انتخاب کن، روی Run workflow بزن و تگ موجودی مثل `v8.0.0` را وارد کن. این روش برای تکرار انتشار ناموفق، بدون ساخت تگ جدید است. می‌توانی انتشار را به‌صورت Draft نگه داری.
+
+۳. **ساخت Release از رابط GitHub:** اگر Release را از صفحهٔ GitHub ایجاد و Publish کنی، رویداد `release.published` هم بسته و Checksum را تولید و به همان Release اضافه می‌کند. در مخزن‌هایی که Immutable Releases فعال دارند، روش اول را استفاده کن تا فایل‌ها قبل از انتشار نهایی آماده شوند.
+
+قبل از انتشار، اکشن تگ Semantic Version، Commit متناظر با تگ، تطابق مقدار `VERSION.txt` با تنها اعلان `$script:AppVersion` و وجود بخش نسخه در `CHANGELOG.md` را بررسی می‌کند. سپس تست‌های Windows PowerShell 5.1 اجرا می‌شوند، ZIP نسخه‌دار ساخته و SHA-256 آن بررسی می‌شود. در نهایت ZIP، فایل `SHA256SUMS.txt` و توضیحات تغییرات در Release قرار می‌گیرند. تگ‌های پیش‌انتشار مانند `v8.1.0-rc.1` به‌صورت خودکار Pre-release شناخته می‌شوند. اجرای مجدد Workflow همان تگ، فایل‌های هم‌نام را جایگزین می‌کند.
+
+### آماده‌سازی نسخهٔ جدید
+
+این سه محل باید با هم هماهنگ باشند:
+
+۱. فایل `VERSION.txt`
+۲. مقدار `$script:AppVersion` در فایل `OmniRoute-ClaudeCode-Manager.ps1`
+۳. بخش نسخهٔ جدید در ابتدای `CHANGELOG.md`
+
+قبل از ساخت تگ، در Windows PowerShell 5.1 تست محلی را اجرا کن:
 
 ```powershell
 .\Test-Manager.ps1
 ```
 
-سپس Commit را Push و تگ نسخه را ایجاد کن:
+سپس Commit و Push کن و در پایان تگ نسخه را Push کن:
 
 ```powershell
-git tag v8.0.0
+git add .
+git commit -m "release: v8.0.0"
+git push origin main
+
+git tag -a v8.0.0 -m "OmniRoute + Claude Code Manager v8.0.0"
 git push origin v8.0.0
 ```
 
-GitHub Actions تطابق تگ و نسخه، تست ایستای PowerShell، ساخت ZIP نسخه‌دار، تولید SHA-256 و انتشار خودکار Release را انجام می‌دهد.
+Workflow انتشار از `GITHUB_TOKEN` خود GitHub با دسترسی محدود `contents: write` استفاده می‌کند؛ نیازی به PAT یا Secret سفارشی نیست.
 
 ## محدودیت‌ها
 

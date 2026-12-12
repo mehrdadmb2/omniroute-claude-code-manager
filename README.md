@@ -213,22 +213,57 @@ Replace `PORT` with your configured port. These commands apply to the current Po
 
 If installation fails, attach the relevant sanitized report from `Reports\` and the matching log from `Logs\` to your issue. Never upload an unredacted backup.
 
-## Updating and releasing this project
+[Detailed workflow and recovery guide](GITHUB-ACTIONS.md)
 
-The repository uses `VERSION.txt` as the release version and checks it against the version declared by the manager script. Keep both values synchronized when preparing a release.
+## CI, validation, and automated releases
 
-1. Update `VERSION.txt` and `$script:AppVersion` in `OmniRoute-ClaudeCode-Manager.ps1` to the same semantic version.
-2. Add the release entry at the top of `CHANGELOG.md`.
-3. Run `Test-Manager.ps1` in Windows PowerShell 5.1.
-4. Commit and push the changes to the default branch.
-5. Create and push a matching version tag. For example:
+The repository has two separate GitHub Actions workflows:
 
-   ```powershell
-   git tag v8.0.0
-   git push origin v8.0.0
-   ```
+### CI (`.github/workflows/ci.yml`)
 
-The `Release` GitHub Actions workflow validates the tag/version match, runs the static PowerShell checks on a Windows runner, builds the versioned Windows ZIP, generates `SHA256SUMS.txt`, and publishes a GitHub Release with generated release notes. The workflow requires no personal access token; its `GITHUB_TOKEN` receives only the `contents: write` permission required to publish the release.
+CI runs on every branch push, pull request, version-tag push, manual dispatch, and a weekly schedule. It:
+
+- Lints all GitHub Actions workflow files with `actionlint`.
+- Parses every `.ps1` source file on both Windows PowerShell 5.1 and PowerShell 7.
+- Runs `Test-Manager.ps1` in both PowerShell versions.
+- Builds a release ZIP without publishing it, extracts it, runs the packaged test script, verifies SHA-256, and uploads a 14-day smoke-test artifact.
+
+### Release (`.github/workflows/release.yml`)
+
+A release can be prepared through any of these supported paths:
+
+1. **Recommended — push a version tag.** Create a tag that exactly matches `VERSION.txt` and push it.
+2. **Manual recovery — Actions → Release → Run workflow.** Enter an existing tag such as `v8.0.0`. This is useful to retry a failed package/release run without creating a new tag. You can optionally keep the result as a draft.
+3. **GitHub Releases UI — publish a release manually.** The `release.published` event validates the tagged commit and adds or updates the generated ZIP/checksum assets. For repositories with immutable releases, use the recommended tag-push path so assets can be built before publication.
+
+Before publishing, the workflow validates the semantic tag, confirms that the tag points to the checked-out commit, checks the single `$script:AppVersion` assignment against `VERSION.txt`, checks the current `CHANGELOG.md` section, runs Windows PowerShell 5.1 parser and project safeguards, builds the versioned ZIP, and verifies its checksum. It then publishes or updates the GitHub Release with the ZIP, `SHA256SUMS.txt`, and release notes. Pre-release tags such as `v8.1.0-rc.1` are automatically marked as pre-releases. Re-running a tag workflow replaces same-named assets.
+
+### Preparing a version
+
+Keep these three locations synchronized before creating a release:
+
+1. `VERSION.txt`
+2. `$script:AppVersion` in `OmniRoute-ClaudeCode-Manager.ps1`
+3. The top version section in `CHANGELOG.md`
+
+Run the local check on Windows PowerShell 5.1:
+
+```powershell
+.\Test-Manager.ps1
+```
+
+Then commit and push the source before pushing the version tag. Example:
+
+```powershell
+git add .
+git commit -m "release: v8.0.0"
+git push origin main
+
+git tag -a v8.0.0 -m "OmniRoute + Claude Code Manager v8.0.0"
+git push origin v8.0.0
+```
+
+The release workflow uses the repository-provided `GITHUB_TOKEN` with `contents: write`; no personal access token or custom secret is required.
 
 ## Validation and known limitations
 

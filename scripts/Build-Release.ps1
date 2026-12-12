@@ -29,8 +29,10 @@ if ($Tag -ne ('v' + $version)) {
 }
 
 $managerSource = Get-Content -LiteralPath $managerFile -Raw
-$scriptVersion = [regex]::Match($managerSource, "`$script:AppVersion\s*=\s*'([^']+)'")
-if (-not $scriptVersion.Success -or $scriptVersion.Groups[1].Value -ne $version) {
+$versionAssignmentPattern = [regex]::Escape('$script:AppVersion') + "\s*=\s*'([^']+)'"
+$scriptVersionMatches = [regex]::Matches($managerSource, $versionAssignmentPattern)
+$scriptVersion = if ($scriptVersionMatches.Count -eq 1) { $scriptVersionMatches[0] } else { $null }
+if (-not $scriptVersion -or $scriptVersion.Groups[1].Value -ne $version) {
     throw 'VERSION.txt and $script:AppVersion are not synchronized.'
 }
 
@@ -44,7 +46,10 @@ $distributionFiles = @(
     'VERSION.txt',
     'README.md',
     'README.fa.md',
+    'GITHUB-ACTIONS.md',
     'CHANGELOG.md',
+    'CONTRIBUTING.md',
+    'SECURITY.md',
     'LICENSE'
 )
 foreach ($file in $distributionFiles) {
@@ -99,6 +104,23 @@ if (Test-Path -LiteralPath $zipPath) {
     Remove-Item -LiteralPath $zipPath -Force
 }
 Compress-Archive -LiteralPath $stageRoot -DestinationPath $zipPath -CompressionLevel Optimal -Force
+if (-not (Test-Path -LiteralPath $zipPath -PathType Leaf) -or (Get-Item -LiteralPath $zipPath).Length -le 0) {
+    throw 'Release ZIP was not created or is empty.'
+}
+
+# Verify the archive can be opened and contains every file in the distribution manifest.
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$archive = [System.IO.Compression.ZipFile]::OpenRead($zipPath)
+try {
+    $entryNames = @($archive.Entries | ForEach-Object { $_.FullName.Replace('/', '\') })
+    foreach ($file in $distributionFiles) {
+        $expectedEntry = ('OmniRoute-Claude-Code-Manager-' + $version + '\' + $file)
+        if ($entryNames -notcontains $expectedEntry) { throw ('Release ZIP is missing required file: ' + $file) }
+    }
+}
+finally {
+    $archive.Dispose()
+}
 
 $zipName = [IO.Path]::GetFileName($zipPath)
 $hash = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
