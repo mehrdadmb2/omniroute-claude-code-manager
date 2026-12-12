@@ -2,6 +2,14 @@
 
 All notable changes to this project are documented in this file.
 
+## [Unreleased]
+
+### Fixed
+- Removed unsupported `matrix` context expressions from the CI step-level `shell` property by splitting Windows PowerShell 5.1 and PowerShell 7 validation into independent jobs.
+- Added a workflow configuration guard to detect a regression to matrix-based shell selection.
+- Scoped GitHub Release write permission to the publish job only.
+- Updated English and Persian README documentation and the GitHub Actions recovery guide.
+
 ## [8.0.0] - 2026-12-12
 
 ### Added
@@ -24,14 +32,3 @@ All notable changes to this project are documented in this file.
 - Full interactive manager menu and one-click launcher.
 - PATH repair, diagnostics, online version audit, local dashboard launcher, and OmniRoute runtime check.
 - Logs, reports, temporary download storage, and user-data safety mechanisms.
-
-### CI / Release reliability
-- Fixed literal-dollar escaping in semantic-version detection used by the test script, release workflow, and release builder.
-- Expanded PowerShell syntax validation to every `.ps1` file in the repository.
-- Added GitHub Actions workflow linting and Windows PowerShell 5.1 / PowerShell 7 validation.
-- Added package smoke testing, ZIP integrity checks, and SHA-256 verification before release publication.
-- Added tag-push, manual workflow-dispatch, and GitHub UI published-release recovery paths.
-
-### Validation
-- Added parser and static safeguards in `Test-Manager.ps1`.
-- Static checks do not replace real installation tests across different Windows and network environments.
